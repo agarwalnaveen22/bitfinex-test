@@ -1,75 +1,144 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
+import {
+  FlatList,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from "react-native";
 
-import { HelloWave } from '@/components/HelloWave';
-import ParallaxScrollView from '@/components/ParallaxScrollView';
-import { ThemedText } from '@/components/ThemedText';
-import { ThemedView } from '@/components/ThemedView';
+import {
+  Precision,
+  useBitfinexOrderBook,
+} from "@/hooks/useBitfinexOrderBookWebSocket";
+import { useState } from "react";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 export default function HomeScreen() {
-  return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#A1CEDC', dark: '#1D3D47' }}
-      headerImage={
-        <Image
-          source={require('@/assets/images/partial-react-logo.png')}
-          style={styles.reactLogo}
+  const [precision, setPrecision] = useState<number>(0);
+  const { bookData, isConnected } = useBitfinexOrderBook(
+    "tBTCUSD",
+    `P${precision}` as Precision
+  );
+
+  // Process data
+  const data = bookData.map((item) => ({
+    price: item[0],
+    amount: item[2],
+  }));
+
+  // Calculate cumulative amounts
+  let cumulative = 0;
+  const processedData = data.map((item) => {
+    cumulative += item.amount;
+    return { ...item, cumulative };
+  });
+
+  // Find maximum cumulative value
+  const maxCumulative = Math.max(cumulative);
+
+  const renderOrderListItem = (item: {
+    price: number;
+    amount: number;
+    cumulative: number;
+  }) => {
+    const { price, amount, cumulative } = item;
+    const percentageWidth = (cumulative / maxCumulative) * 100;
+    return (
+      <View style={styles.orderListItem}>
+        <Text style={styles.orderListText}>{Math.abs(amount)}</Text>
+        <Text style={styles.orderListText}>{price}</Text>
+        <View
+          style={[
+            styles.backgroundGraph,
+            {
+              width: `${percentageWidth}%`,
+              backgroundColor: `${
+                amount < 0
+                  ? "rgba(248, 113, 113, 0.3)"
+                  : "rgba(74, 222, 128, 0.3)"
+              }`,
+            },
+          ]}
         />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title">Welcome!</ThemedText>
-        <HelloWave />
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 1: Try it</ThemedText>
-        <ThemedText>
-          Edit <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> to see changes.
-          Press{' '}
-          <ThemedText type="defaultSemiBold">
-            {Platform.select({
-              ios: 'cmd + d',
-              android: 'cmd + m',
-              web: 'F12',
-            })}
-          </ThemedText>{' '}
-          to open developer tools.
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 2: Explore</ThemedText>
-        <ThemedText>
-          {`Tap the Explore tab to learn more about what's included in this starter app.`}
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 3: Get a fresh start</ThemedText>
-        <ThemedText>
-          {`When you're ready, run `}
-          <ThemedText type="defaultSemiBold">npm run reset-project</ThemedText> to get a fresh{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> directory. This will move the current{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> to{' '}
-          <ThemedText type="defaultSemiBold">app-example</ThemedText>.
-        </ThemedText>
-      </ThemedView>
-    </ParallaxScrollView>
+      </View>
+    );
+  };
+
+  const updatePrecision = (action: "increase" | "decrease") => {
+    setPrecision((prev) => {
+      if (action === "increase") {
+        return Math.min(prev + 1, 4); // Max precision is P4
+      } else {
+        return Math.max(prev - 1, 0); // Min precision is P0
+      }
+    });
+  };
+
+  return (
+    <SafeAreaView style={styles.container}>
+      <View style={styles.header}>
+        <Text style={styles.headerText}>Order Book</Text>
+        <TouchableOpacity onPress={() => updatePrecision("decrease")}>
+          <Text style={styles.precision}>-</Text>
+        </TouchableOpacity>
+        <TouchableOpacity onPress={() => updatePrecision("increase")}>
+          <Text style={styles.precision}>+</Text>
+        </TouchableOpacity>
+      </View>
+      <View style={styles.orderListTitle}>
+        <Text style={styles.orderListTitleText}>AMOUNT</Text>
+        <Text style={styles.orderListTitleText}>PRICE</Text>
+      </View>
+      <FlatList
+        data={processedData}
+        renderItem={({ item }) => renderOrderListItem(item)}
+        keyExtractor={(_, index) => index.toString()}
+      />
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  titleContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+  container: {
+    flex: 1,
+    backgroundColor: "#13454c",
   },
-  stepContainer: {
-    gap: 8,
-    marginBottom: 8,
+  header: {
+    flexDirection: "row",
+    padding: 10,
   },
-  reactLogo: {
-    height: 178,
-    width: 290,
+  headerText: {
+    fontSize: 20,
+    color: "#fff",
+  },
+  precision: {
+    fontSize: 28,
+    color: "#fff",
+    marginLeft: 20,
+  },
+  orderListTitle: {
+    flexDirection: "row",
+    padding: 10,
+  },
+  orderListItem: {
+    flexDirection: "row",
+    padding: 4,
+    backgroundColor: "#13454c",
+  },
+  orderListText: {
+    width: "50%",
+    textAlign: "center",
+    color: "#fff",
+  },
+  orderListTitleText: {
+    width: "50%",
+    textAlign: "center",
+    color: "#9fa7ad",
+  },
+  backgroundGraph: {
+    position: "absolute",
+    right: 0,
+    top: 0,
     bottom: 0,
-    left: 0,
-    position: 'absolute',
   },
 });
